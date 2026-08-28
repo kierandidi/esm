@@ -945,6 +945,7 @@ class EsmFold2Model(HubPreTrainedModel):
         atom_attention_mask: Tensor,
         atom_to_token: Tensor,
         distogram_atom_idx: Tensor,
+        cyclic_period: Tensor | None = None,
         deletion_mean: Tensor | None = None,
         msa: Tensor | None = None,
         has_deletion: Tensor | None = None,
@@ -1055,6 +1056,7 @@ class EsmFold2Model(HubPreTrainedModel):
                 sym_id=sym_id,
                 entity_id=entity_id,
                 token_index=token_index,
+                cyclic_period=cyclic_period,
             )
             token_bonds_encoding = self.token_bonds(token_bonds.float())
             z_init = z_init + relative_position_encoding + token_bonds_encoding

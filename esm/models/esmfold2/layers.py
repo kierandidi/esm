@@ -20,6 +20,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
+
+CYCLIC_RELATIVE_POSITION_SUPPORTED = True
 from torch.utils.checkpoint import checkpoint
 
 try:
@@ -75,6 +77,30 @@ from esm.models.esmfold2.config import EsmFold2Config
 BACKEND_FUSED = "fused"
 BACKEND_CUEQ = "cuequivariance"
 _VALID_BACKENDS = (None, BACKEND_FUSED, BACKEND_CUEQ)
+
+
+def shortest_cyclic_offset(
+    residue_offset: Tensor,
+    cyclic_period: Tensor | None,
+    same_chain: Tensor,
+) -> Tensor:
+    """Return signed shortest-path offsets for pairs in cyclic chains.
+
+    A zero period denotes a linear chain. Diametrically opposite residues in
+    even-length cycles retain their linear offset so ties remain deterministic.
+    """
+    if cyclic_period is None:
+        return residue_offset
+    left_period = cyclic_period.unsqueeze(2)
+    right_period = cyclic_period.unsqueeze(1)
+    cyclic_pair = same_chain & (left_period > 0) & (left_period == right_period)
+    linear_distance = torch.abs(residue_offset)
+    wrapped_distance = left_period - linear_distance
+    wrapped_offset = -wrapped_distance * torch.sign(residue_offset)
+    shortest_offset = torch.where(
+        wrapped_distance < linear_distance, wrapped_offset, residue_offset
+    )
+    return torch.where(cyclic_pair, shortest_offset, residue_offset)
 
 # The vendored fused Triton kernels (LN+SwiGLU, trimul-with-residual) operate in
 # bfloat16 only. Single-source that dtype here so every fused-path buffer and
@@ -2040,12 +2066,16 @@ class ResIdxAsymIdSymIdEntityIdEncoding(nn.Module):
         sym_id: Tensor,
         entity_id: Tensor,
         token_index: Tensor,
+        cyclic_period: Tensor | None = None,
     ) -> Tensor:
         bij_same_chain = asym_id.unsqueeze(2) == asym_id.unsqueeze(1)
         bij_same_residue = residue_index.unsqueeze(2) == residue_index.unsqueeze(1)
         bij_same_entity = entity_id.unsqueeze(2) == entity_id.unsqueeze(1)
 
         dij_residue = residue_index.unsqueeze(2) - residue_index.unsqueeze(1)
+        dij_residue = shortest_cyclic_offset(
+            dij_residue, cyclic_period, bij_same_chain
+        )
         dij_residue = torch.clip(
             dij_residue + self.n_relative_residx_bins,
             0,
