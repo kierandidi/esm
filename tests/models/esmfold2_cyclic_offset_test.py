@@ -25,6 +25,20 @@ def test_shortest_cyclic_offset_preserves_linear_and_cross_chain_pairs() -> None
         offset,
     )
     assert torch.equal(
-        shortest_cyclic_offset(offset, period, torch.zeros_like(offset, dtype=torch.bool)),
+        shortest_cyclic_offset(
+            offset, period, torch.zeros_like(offset, dtype=torch.bool)
+        ),
         offset,
     )
+
+
+def test_shortest_cyclic_offset_supports_sharded_rectangular_blocks() -> None:
+    offset = torch.tensor([[[-4, -5], [-3, -4]]])
+    left_period = torch.tensor([[6, 6]])
+    right_period = torch.tensor([[6, 6]])
+
+    result = shortest_cyclic_offset(
+        offset, left_period, torch.ones_like(offset, dtype=torch.bool), right_period
+    )
+
+    torch.testing.assert_close(result, torch.tensor([[[2, 1], [-3, 2]]]))
