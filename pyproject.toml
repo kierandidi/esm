@@ -54,6 +54,10 @@ dependencies = [
   "cuequivariance-torch>=0.8.1; sys_platform == 'linux' and platform_machine == 'x86_64'",
   "cuequivariance-ops-torch-cu13>=0.8.1; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
+
+[project.optional-dependencies]
+annotated-cif = ["atomworks>=3.1,<4"]
+
 # Pytest
 [tool.pytest.ini_options]
 addopts = """
