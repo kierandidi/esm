@@ -26,6 +26,8 @@ class ProteinInput:
     sequence: str
     modifications: list[Modification] | None = None
     msa: MSAInput = None
+    # Model positions; modification, bond and MSA indices remain dense ordinals.
+    residue_indices: list[int] | None = None
 
 
 @dataclass
@@ -131,6 +133,8 @@ def serialize_structure_prediction_input(all_atom_input: StructurePredictionInpu
                 for mod in seq_input.modifications
             ]
             chain_data["modifications"] = mods
+        if isinstance(seq_input, ProteinInput) and seq_input.residue_indices is not None:
+            chain_data["residue_indices"] = seq_input.residue_indices
         if not hasattr(seq_input, "msa"):
             pass
         elif seq_input.msa is None:
@@ -228,6 +232,7 @@ def deserialize_structure_prediction_input(
                     sequence=chain["sequence"],
                     modifications=_mods(chain),
                     msa=_msa(chain),
+                    residue_indices=chain.get("residue_indices"),
                 )
             )
         elif t == "rna":

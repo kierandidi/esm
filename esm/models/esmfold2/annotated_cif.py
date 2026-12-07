@@ -44,6 +44,35 @@ def _validate_components(array: AtomArray) -> None:
         )
 
 
+def peptide_residue_indices(chain: AtomArray, starts: np.ndarray) -> list[int]:
+    """Retain missing-residue spacing while keeping connected residues consecutive."""
+    positions = np.repeat(
+        np.arange(len(starts)), np.diff(np.append(starts, len(chain)))
+    )
+    peptide_links = set()
+    for a, b, order in chain.bonds.as_array() if chain.bonds is not None else ():
+        if positions[a] > positions[b]:
+            a, b = b, a
+        if (
+            positions[b] == positions[a] + 1
+            and (chain.atom_name[a], chain.atom_name[b]) == ("C", "N")
+        ):
+            peptide_links.add(int(positions[a]))
+    indices = [0]
+    for i, (left, right) in enumerate(zip(starts[:-1], starts[1:])):
+        step = 1
+        if i not in peptide_links:
+            source_gap = int(chain.res_id[right]) - int(chain.res_id[left])
+            if source_gap > 1:
+                step = source_gap
+            elif chain.res_name[left] in STANDARD_AA and chain.res_name[right] in STANDARD_AA:
+                raise ValueError(
+                    "ESMFold2 cannot represent a standard peptide break without a source residue gap"
+                )
+        indices.append(indices[-1] + step)
+    return indices
+
+
 def folding_input(array: AtomArray, msas: dict[str, str] | None = None) -> dict:
     ensure_annotations(array, "is_protein", "is_rna", "is_dna", "is_polymer")
     _validate_components(array)
@@ -96,6 +125,10 @@ def folding_input(array: AtomArray, msas: dict[str, str] | None = None) -> dict:
             "sequence": "".join(letters),
             "modifications": modifications,
         }
+        if kind == "protein":
+            positions = peptide_residue_indices(chain, starts)
+            if positions != list(range(len(starts))):
+                sequence["residue_indices"] = positions
         if msa:
             if kind == "dna":
                 raise ValueError(f"An MSA was supplied for DNA chain {chain_id}")
@@ -198,11 +231,14 @@ def prediction_to_mmcif(result: Any, topology: tuple, path: Path) -> None:
     atom_array = AtomArray(len(atoms))
     atom_array.coord = complex_.atom_positions
     chain_by_asym = {chain.asym_id: chain.chain_id for chain in chains}
+    positions_by_asym = {chain.asym_id: getattr(chain, "residue_indices", None) for chain in chains}
     atom_array.chain_id = np.asarray(
         [chain_by_asym[tokens[atom.token_index].asym_id] for atom in atoms]
     )
     atom_array.res_id = np.asarray(
-        [tokens[atom.token_index].residue_index + 1 for atom in atoms]
+        [(positions_by_asym[token.asym_id][token.residue_index]
+          if positions_by_asym[token.asym_id] is not None else token.residue_index) + 1
+         for atom in atoms for token in [tokens[atom.token_index]]]
     )
     atom_array.res_name = np.asarray(
         [tokens[atom.token_index].residue_name for atom in atoms]

@@ -106,6 +106,9 @@ def clean_esmfold2_input(input: StructurePredictionInput) -> StructurePrediction
                 cleaned_sequences.append(item)
                 continue
 
+            if item.residue_indices is not None:
+                raise ValueError("Use separate ProteinInput objects with explicit residue_indices")
+
             if ":" in sequence and input.covalent_bonds is not None:
                 raise ValueError(
                     "Covalent bonds are not supported when using chainbreaks. "
