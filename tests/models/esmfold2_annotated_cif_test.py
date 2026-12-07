@@ -11,8 +11,9 @@ import torch
 from atomworks.io import parse
 from atomworks.io.config import ParseConfig
 from atomworks.io.utils.io_utils import CIFWriteConfig, to_cif_file
-from biotite.structure import AtomArray, BondList, BondType
+from biotite.structure import AtomArray, BondList, BondType, concatenate
 from biotite.structure.info import residue
+from biotite.structure.io.pdbx import CIFFile
 
 from esm.models.esmfold2.annotated_cif import (
     annotated_cif_to_input,
@@ -36,6 +37,49 @@ def test_conversion_preserves_residue_identity_and_covalent_endpoints():
     assert payload["sequences"][0]["sequence"] == "RC"
     assert payload["sequences"][1] == {"type": "ligand", "id": "B", "ccd": ["ZN"]}
     assert payload["covalent_bonds"] == [(("A", 0, "CA"), ("B", 0, "ZN"))]
+
+
+@pytest.mark.parametrize("distinction", ["chain_iid", "ins_code", None])
+def test_conversion_rejects_ambiguous_atom_identities(distinction):
+    array = AtomArray(2)
+    array.chain_id[:] = "A"
+    array.res_id[:] = 1
+    array.res_name[:] = "ALA"
+    array.atom_name[:] = "CA"
+    array.element[:] = "C"
+    if distinction == "chain_iid":
+        array.set_annotation("chain_iid", np.array(["A_1", "A_2"]))
+    elif distinction == "ins_code":
+        array.ins_code = ["A", "B"]
+    if distinction is None:
+        with pytest.raises(ValueError, match="ambiguous atom identities"):
+            folding_input(array)
+    else:
+        payload = folding_input(array)
+        assert sum(len(item["sequence"]) for item in payload["sequences"]) == 2
+
+
+@pytest.mark.parametrize("use_msa", [False, True])
+def test_cif_reader_rejects_collapsed_author_insertion_residues(tmp_path, use_msa):
+    first = residue("NAG")
+    first = first[first.element != "H"]
+    first.chain_id[:] = "A"
+    first.res_id[:] = 1
+    second = first.copy()
+    second.res_id[:] = 2
+    path = tmp_path / "glycan.cif"
+    to_cif_file(
+        concatenate([first, second]),
+        path,
+        config=CIFWriteConfig(include_entity_categories=True),
+    )
+    cif = CIFFile.read(path)
+    site = cif.block["atom_site"]
+    site["auth_seq_id"] = np.ones(site.row_count, dtype=int)
+    site["pdbx_PDB_ins_code"] = np.repeat(["A", "B"], len(first))
+    cif.write(path)
+    with pytest.raises(ValueError, match="ambiguous atom identities"):
+        annotated_cif_to_input(path, seed=1, use_msa=use_msa)
 
 
 def test_esm_writes_each_atoms_native_confidence(tmp_path):
