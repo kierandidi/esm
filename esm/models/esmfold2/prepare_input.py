@@ -16,6 +16,7 @@ import torch
 
 from esm.models.esmfold2.conformers import (
     get_ccd_leaving_atoms,
+    get_ccd_linked_leaving_atoms,
     get_idealized_atom_pos,
     get_ligand_ccd_atoms_with_charges,
     get_ligand_ccd_bonds,
@@ -505,6 +506,7 @@ def tokenize_ligand_ccd(
     atom_offset: int,
     space_uid_offset: int,
     has_covalent_bond: bool,
+    bonded_atoms: dict[int, set[str]] | None = None,
 ) -> tuple[list[TokenInfo], list[AtomInfo]]:
     """Tokenize a ligand from CCD codes (1 token per atom)."""
     tokens: list[TokenInfo] = []
@@ -519,7 +521,10 @@ def tokenize_ligand_ccd(
         if ccd_atoms is None:
             raise ValueError(f"CCD component {code} not found")
 
-        leaving_atoms = get_ccd_leaving_atoms(code) if has_covalent_bond else set()
+        if bonded_atoms is None:
+            leaving_atoms = get_ccd_leaving_atoms(code) if has_covalent_bond else set()
+        else:
+            leaving_atoms = get_ccd_linked_leaving_atoms(code, bonded_atoms.get(res_idx, set()))
 
         for a_name, a_element, a_charge in ccd_atoms:
             if a_name in leaving_atoms:
@@ -692,9 +697,21 @@ def build_chains_from_input(
 
     # Gather chain IDs involved in covalent bonds
     covalent_chain_ids: set[str] = set()
+    named_anchors: dict[str, dict[int, set[str]]] = defaultdict(lambda: defaultdict(set))
+    ordinal_chains: set[str] = set()
     if input.covalent_bonds:
         for cb in input.covalent_bonds:
             covalent_chain_ids.update([cb.chain_id1, cb.chain_id2])
+            for chain, residue, atom in (
+                (cb.chain_id1, cb.res_idx1, cb.atom_idx1),
+                (cb.chain_id2, cb.res_idx2, cb.atom_idx2),
+            ):
+                if isinstance(atom, str):
+                    named_anchors[chain][residue].add(atom)
+                else:
+                    ordinal_chains.add(chain)
+    if mixed := named_anchors.keys() & ordinal_chains:
+        raise ValueError(f"Use named atoms for every covalent bond in chains {sorted(mixed)}")
 
     token_offset = 0
     atom_offset = 0
@@ -765,6 +782,7 @@ def build_chains_from_input(
                         atom_offset=atom_offset,
                         space_uid_offset=space_uid_offset,
                         has_covalent_bond=has_cov,
+                        bonded_atoms=named_anchors.get(chain_id_str),
                     )
                 elif item.smiles is not None:
                     new_tokens, new_atoms, ligand_bonds = tokenize_ligand_smiles(
@@ -1038,10 +1056,17 @@ def compute_token_bonds(
             atoms_1 = chain_res_atoms.get((c1.asym_id, cb.res_idx1), [])
             atoms_2 = chain_res_atoms.get((c2.asym_id, cb.res_idx2), [])
 
-            if cb.atom_idx1 < len(atoms_1) and cb.atom_idx2 < len(atoms_2):
-                add_bond(
-                    atoms_1[cb.atom_idx1].token_index, atoms_2[cb.atom_idx2].token_index
-                )
+            endpoints = []
+            for residue_atoms, index in ((atoms_1, cb.atom_idx1), (atoms_2, cb.atom_idx2)):
+                if isinstance(index, str):
+                    matches = [a for a in residue_atoms if a.name == index]
+                    if len(matches) != 1:
+                        raise ValueError(f"Missing or ambiguous covalent bond atom {index}")
+                    endpoints.append(matches[0])
+                elif 0 <= index < len(residue_atoms):
+                    endpoints.append(residue_atoms[index])
+            if len(endpoints) == 2:
+                add_bond(endpoints[0].token_index, endpoints[1].token_index)
 
     # Add peptide bonds at modified-residue boundaries: an atom-tokenized
     # residue's N atom connects to the prev residue's C atom (and same for

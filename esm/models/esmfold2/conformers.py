@@ -265,6 +265,31 @@ def get_ligand_ccd_bonds(comp_id: str) -> list[tuple[str, str]] | None:
     return bonds if bonds else None
 
 
+def get_ccd_linked_leaving_atoms(comp_id: str, bonded_atoms: set[str]) -> set[str]:
+    """Find leaving groups attached to named link anchors, retaining bond partners."""
+    neighbours: dict[str, set[str]] = {}
+    for left, right in get_ligand_ccd_bonds(comp_id) or ():
+        neighbours.setdefault(left, set()).add(right)
+        neighbours.setdefault(right, set()).add(left)
+    remaining = get_ccd_leaving_atoms(comp_id) - bonded_atoms
+    dropped = set()
+    while remaining:
+        group = {remaining.pop()}
+        pending = list(group)
+        anchors = set()
+        while pending:
+            for neighbour in neighbours.get(pending.pop(), ()):
+                if neighbour in remaining:
+                    remaining.remove(neighbour)
+                    group.add(neighbour)
+                    pending.append(neighbour)
+                elif neighbour not in group:
+                    anchors.add(neighbour)
+        if anchors & bonded_atoms:
+            dropped.update(group)
+    return dropped
+
+
 def get_ccd_leaving_atoms(comp_id: str) -> set[str]:
     """Get set of atom names marked as leaving atoms in CCD.
 

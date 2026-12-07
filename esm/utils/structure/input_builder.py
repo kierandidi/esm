@@ -65,12 +65,14 @@ class PocketConditioning:
 
 @dataclass
 class CovalentBond:
+    """Connect residue atoms by ordinal, or by name for exact CCD leaving groups."""
+
     chain_id1: str
     res_idx1: int
-    atom_idx1: int
+    atom_idx1: int | str
     chain_id2: str
     res_idx2: int
-    atom_idx2: int
+    atom_idx2: int | str
 
 
 @dataclass
