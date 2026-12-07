@@ -130,8 +130,7 @@ def folding_input(array: AtomArray, msas: dict[str, str] | None = None) -> dict:
                     f"Head-to-tail cyclic chain {chain_ids[a]} needs a cyclic predictor runtime"
                 )
         if order == BondType.COORDINATION:
-            # Ion coordination is predicted from the components, not a covalent model input.
-            continue
+            raise ValueError("Explicit metal coordination constraints are not supported")
         if order not in {BondType.ANY, BondType.SINGLE}:
             raise ValueError(
                 f"Unsupported inter-residue bond order {BondType(order).name} between {x} and {y}"
