@@ -192,7 +192,7 @@ def _structure_input(
 
 
 def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
-    """Reject native atom additions or requested atom loss before inference."""
+    """Reject atom loss or nonstandard additions; allow canonical completion/OXT."""
     chains, tokens, atoms, _ = topology
     chain_by_asym = {chain.asym_id: chain.chain_id for chain in chains}
     returned = {
@@ -209,6 +209,7 @@ def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
     ) != len(set(chain_ids)):
         chain_ids = array.chain_iid
     requested = set()
+    canonical_residues = set()
     missing = set()
     for chain_id in dict.fromkeys(chain_ids):
         chain = array[chain_ids == chain_id]
@@ -216,6 +217,8 @@ def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
         for position, (left, right) in enumerate(zip(starts[:-1], starts[1:])):
             names = set(chain.atom_name[left:right])
             requested.update((str(chain_id), position, str(name)) for name in names)
+            if any(chain.res_name[left] in codes for codes in _STANDARD.values()):
+                canonical_residues.add((str(chain_id), position))
             if position == len(starts) - 2 and chain.is_protein[left]:
                 names.discard("OXT")
             missing.update(
@@ -225,7 +228,11 @@ def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
             )
     if missing:
         raise ValueError(f"ESMFold2 cannot retain requested atoms: {sorted(missing)}")
-    if extra := returned - requested:
+    extra = {
+        atom for atom in returned - requested
+        if atom[:2] not in canonical_residues and atom[-1] != "OXT"
+    }
+    if extra:
         raise ValueError(f"ESMFold2 would add unrequested atoms: {sorted(extra)}")
 
 

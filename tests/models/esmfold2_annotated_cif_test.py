@@ -157,3 +157,33 @@ def test_cif_rejects_unrequested_significant_hydrogen(tmp_path, include_hh2, use
     else:
         _, topology = annotated_cif_to_input(path, seed=1, use_msa=use_msa)
         assert "HH2" in {atom.name for atom in topology[2]}
+
+
+@pytest.mark.parametrize("include_op3", [False, True])
+@pytest.mark.parametrize("use_msa", [False, True])
+def test_cif_rejects_unrequested_modified_phosphate(tmp_path, include_op3, use_msa):
+    atoms = residue("8OG")
+    atoms = atoms[(atoms.element != "H") & (include_op3 | (atoms.atom_name != "OP3"))]
+    atoms.chain_id[:] = "A"
+    atoms.res_id[:] = 4
+    path = tmp_path / "modified.cif"
+    to_cif_file(atoms, path, config=CIFWriteConfig(id="modified", include_entity_categories=True))
+    if not include_op3:
+        with pytest.raises(ValueError, match="would add unrequested atoms.*OP3"):
+            annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+    else:
+        _, topology = annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+        assert set(atoms.atom_name) == {atom.name for atom in topology[2]}
+
+
+@pytest.mark.parametrize("code, omitted", [("ALA", {"CB"}), ("A", {"P", "OP1", "OP2", "OP3"})])
+@pytest.mark.parametrize("use_msa", [False, True])
+def test_cif_allows_canonical_completion(tmp_path, code, omitted, use_msa):
+    atoms = residue(code)
+    atoms = atoms[(atoms.element != "H") & ~np.isin(atoms.atom_name, list(omitted))]
+    atoms.chain_id[:] = "A"
+    atoms.res_id[:] = 4
+    path = tmp_path / "canonical.cif"
+    to_cif_file(atoms, path, config=CIFWriteConfig(id="canonical", include_entity_categories=True))
+    _, topology = annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+    assert (omitted - {"OP3"}).issubset({atom.name for atom in topology[2]})
