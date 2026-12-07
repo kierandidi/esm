@@ -109,3 +109,18 @@ def test_cif_reader_uses_relative_msa_paths(tmp_path):
     assert topology[2]
     with pytest.raises(ValueError, match="Fast"):
         annotated_cif_to_input(path, seed=7, use_msa=False)
+
+
+def test_explicit_metal_coordination_is_not_silently_omitted():
+    from biotite.structure import concatenate
+
+    donor, ion = residue("HIS"), residue("ZN")
+    donor = donor[donor.element != "H"]
+    donor.chain_id[:] = "A"
+    ion.chain_id[:] = "Z"
+    source = concatenate([donor, ion])
+    nitrogen = np.flatnonzero(source.atom_name == "NE2").item()
+    zinc = np.flatnonzero(source.element == "ZN").item()
+    source.bonds.add_bond(nitrogen, zinc, BondType.COORDINATION)
+    with pytest.raises(ValueError, match="metal coordination constraints"):
+        folding_input(source)
