@@ -55,6 +55,11 @@ def folding_input(array: AtomArray, msas: dict[str, str] | None = None) -> dict:
         set(array.chain_iid)
     ) != len(set(chain_ids)):
         chain_ids = array.chain_iid
+    identities = zip(chain_ids, array.res_id, array.ins_code, array.atom_name, strict=True)
+    if len(set(identities)) != len(array):
+        raise ValueError(
+            "Parsed input contains ambiguous atom identities within a chain instance and residue"
+        )
 
     for chain_id in dict.fromkeys(chain_ids):
         indices = np.flatnonzero(chain_ids == chain_id)
