@@ -524,7 +524,9 @@ def tokenize_ligand_ccd(
         if bonded_atoms is None:
             leaving_atoms = get_ccd_leaving_atoms(code) if has_covalent_bond else set()
         else:
-            leaving_atoms = get_ccd_linked_leaving_atoms(code, bonded_atoms.get(res_idx, set()))
+            leaving_atoms = get_ccd_linked_leaving_atoms(
+                code, bonded_atoms.get(res_idx, set())
+            )
 
         for a_name, a_element, a_charge in ccd_atoms:
             if a_name in leaving_atoms:
@@ -697,7 +699,9 @@ def build_chains_from_input(
 
     # Gather chain IDs involved in covalent bonds
     covalent_chain_ids: set[str] = set()
-    named_anchors: dict[str, dict[int, set[str]]] = defaultdict(lambda: defaultdict(set))
+    named_anchors: dict[str, dict[int, set[str]]] = defaultdict(
+        lambda: defaultdict(set)
+    )
     ordinal_chains: set[str] = set()
     if input.covalent_bonds:
         for cb in input.covalent_bonds:
@@ -711,7 +715,9 @@ def build_chains_from_input(
                 else:
                     ordinal_chains.add(chain)
     if mixed := named_anchors.keys() & ordinal_chains:
-        raise ValueError(f"Use named atoms for every covalent bond in chains {sorted(mixed)}")
+        raise ValueError(
+            f"Use named atoms for every covalent bond in chains {sorted(mixed)}"
+        )
 
     token_offset = 0
     atom_offset = 0
@@ -1057,11 +1063,16 @@ def compute_token_bonds(
             atoms_2 = chain_res_atoms.get((c2.asym_id, cb.res_idx2), [])
 
             endpoints = []
-            for residue_atoms, index in ((atoms_1, cb.atom_idx1), (atoms_2, cb.atom_idx2)):
+            for residue_atoms, index in (
+                (atoms_1, cb.atom_idx1),
+                (atoms_2, cb.atom_idx2),
+            ):
                 if isinstance(index, str):
                     matches = [a for a in residue_atoms if a.name == index]
                     if len(matches) != 1:
-                        raise ValueError(f"Missing or ambiguous covalent bond atom {index}")
+                        raise ValueError(
+                            f"Missing or ambiguous covalent bond atom {index}"
+                        )
                     endpoints.append(matches[0])
                 elif 0 <= index < len(residue_atoms):
                     endpoints.append(residue_atoms[index])

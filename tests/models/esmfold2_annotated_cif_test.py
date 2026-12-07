@@ -39,13 +39,19 @@ def test_linked_glycan_keeps_reducing_oxygen_in_model_topology(acceptor):
         "covalent_bonds": [(("G", 0, acceptor), ("G", 1, "C1"))],
     }
     structure, topology = _structure_input(payload, seed=1)
-    structure = deserialize_structure_prediction_input(serialize_structure_prediction_input(structure))
-    chains, tokens, atoms = build_chains_from_input(clean_esmfold2_input(structure), seed=1)
+    structure = deserialize_structure_prediction_input(
+        serialize_structure_prediction_input(structure)
+    )
+    chains, tokens, atoms = build_chains_from_input(
+        clean_esmfold2_input(structure), seed=1
+    )
     names = [(tokens[a.token_index].residue_index, a.name) for a in atoms]
     assert (0, "O1") in names
     assert (1, "O1") not in names
     assert (2, "O1") in names
-    assert names == [(topology[1][a.token_index].residue_index, a.name) for a in topology[2]]
+    assert names == [
+        (topology[1][a.token_index].residue_index, a.name) for a in topology[2]
+    ]
     matrix = compute_token_bonds(tokens, atoms, structure, chains)
     left, right, _ = topology[3][0]
     assert names[left] == (0, acceptor)
