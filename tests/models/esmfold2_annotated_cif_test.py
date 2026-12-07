@@ -68,7 +68,11 @@ def test_cif_reader_rejects_collapsed_author_insertion_residues(tmp_path, use_ms
     second = first.copy()
     second.res_id[:] = 2
     path = tmp_path / "glycan.cif"
-    to_cif_file(concatenate([first, second]), path, config=CIFWriteConfig(include_entity_categories=True))
+    to_cif_file(
+        concatenate([first, second]),
+        path,
+        config=CIFWriteConfig(include_entity_categories=True),
+    )
     cif = CIFFile.read(path)
     site = cif.block["atom_site"]
     site["auth_seq_id"] = np.ones(site.row_count, dtype=int)
