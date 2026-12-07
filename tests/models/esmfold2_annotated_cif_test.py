@@ -136,3 +136,24 @@ def test_cif_rejects_requested_terminal_phosphate_loss(
     else:
         _, topology = annotated_cif_to_input(path, seed=1, use_msa=use_msa)
         assert set(atoms.atom_name) == {atom.name for atom in topology[2]}
+
+
+@pytest.mark.parametrize("include_hh2", [False, True])
+@pytest.mark.parametrize("use_msa", [False, True])
+def test_cif_rejects_unrequested_significant_hydrogen(tmp_path, include_hh2, use_msa):
+    atoms = residue("HAR")
+    atoms = atoms[(atoms.element != "H") | (include_hh2 & (atoms.atom_name == "HH2"))]
+    atoms.chain_id[:] = "A"
+    atoms.res_id[:] = 78
+    path = tmp_path / "hydroxyarginine.cif"
+    to_cif_file(
+        atoms,
+        path,
+        config=CIFWriteConfig(id="hydroxyarginine", include_entity_categories=True),
+    )
+    if not include_hh2:
+        with pytest.raises(ValueError, match="would add unrequested atoms.*HH2"):
+            annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+    else:
+        _, topology = annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+        assert "HH2" in {atom.name for atom in topology[2]}

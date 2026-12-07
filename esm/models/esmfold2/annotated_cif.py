@@ -192,7 +192,7 @@ def _structure_input(
 
 
 def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
-    """Reject requested atoms absent from the native layout before inference."""
+    """Reject native atom additions or requested atom loss before inference."""
     chains, tokens, atoms, _ = topology
     chain_by_asym = {chain.asym_id: chain.chain_id for chain in chains}
     returned = {
@@ -208,12 +208,14 @@ def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
         set(array.chain_iid)
     ) != len(set(chain_ids)):
         chain_ids = array.chain_iid
+    requested = set()
     missing = set()
     for chain_id in dict.fromkeys(chain_ids):
         chain = array[chain_ids == chain_id]
         starts = get_residue_starts(chain, add_exclusive_stop=True)
         for position, (left, right) in enumerate(zip(starts[:-1], starts[1:])):
             names = set(chain.atom_name[left:right])
+            requested.update((str(chain_id), position, str(name)) for name in names)
             if position == len(starts) - 2 and chain.is_protein[left]:
                 names.discard("OXT")
             missing.update(
@@ -223,6 +225,8 @@ def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
             )
     if missing:
         raise ValueError(f"ESMFold2 cannot retain requested atoms: {sorted(missing)}")
+    if extra := returned - requested:
+        raise ValueError(f"ESMFold2 would add unrequested atoms: {sorted(extra)}")
 
 
 def prediction_to_mmcif(result: Any, topology: tuple, path: Path) -> None:
