@@ -103,6 +103,7 @@ class ChainInfo:
     tokens: list[TokenInfo] = field(default_factory=list)
     # (atom_name1, atom_name2) bonds for SMILES ligands, which have no CCD entry.
     ligand_bonds: list[tuple[str, str]] = field(default_factory=list)
+    residue_indices: list[int] | None = None
 
 
 # =============================================================================
@@ -703,6 +704,12 @@ def build_chains_from_input(
 
     for item in input.sequences:
         # Entity deduplication
+        residue_indices = item.residue_indices if isinstance(item, ProteinInput) else None
+        if residue_indices is not None:
+            indices = np.asarray(residue_indices)
+            if (indices.shape != (len(item.sequence),) or indices.dtype.kind not in "iu"
+                    or np.any(np.diff(indices) <= 0)):
+                raise ValueError("residue_indices must contain one increasing integer per residue")
         seq_key = _entity_key(item)
         if seq_key in sequence_to_entity:
             entity_id = sequence_to_entity[seq_key]
@@ -790,6 +797,7 @@ def build_chains_from_input(
                 mol_type=new_tokens[0].mol_type if new_tokens else MOL_TYPE_PROTEIN,
                 tokens=new_tokens,
                 ligand_bonds=ligand_bonds if isinstance(item, LigandInput) else [],
+                residue_indices=residue_indices,
             )
             chains.append(chain)
             all_tokens.extend(new_tokens)
@@ -1317,7 +1325,8 @@ def build_feature_tensors(
 
     for i, t in enumerate(tokens):
         token_index_arr[i] = t.token_index
-        residue_index_arr[i] = t.residue_index
+        positions = chains[t.asym_id].residue_indices
+        residue_index_arr[i] = positions[t.residue_index] if positions is not None else t.residue_index
         asym_id_arr[i] = t.asym_id
         sym_id_arr[i] = t.sym_id
         entity_id_arr[i] = t.entity_id

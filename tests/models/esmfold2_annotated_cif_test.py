@@ -15,6 +15,7 @@ from biotite.structure import AtomArray, BondList, BondType
 from biotite.structure.info import residue
 
 from esm.models.esmfold2.annotated_cif import (
+    _structure_input,
     annotated_cif_to_input,
     folding_input,
     prediction_to_mmcif,
@@ -109,3 +110,75 @@ def test_cif_reader_uses_relative_msa_paths(tmp_path):
     assert topology[2]
     with pytest.raises(ValueError, match="Fast"):
         annotated_cif_to_input(path, seed=7, use_msa=False)
+
+
+def _standard_peptide_pair(connected, ids=(1, 3)):
+    from biotite.structure import concatenate
+    parts = []
+    for i, number in enumerate(ids):
+        part = residue('ALA')
+        part = part[part.element != 'H']
+        if i == 0:
+            part = part[part.atom_name != 'OXT']
+        part.chain_id[:] = 'A'
+        part.res_id[:] = number
+        parts.append(part)
+    array = concatenate(parts)
+    for name in ('is_protein', 'is_polymer'):
+        array.set_annotation(name, np.ones(len(array), bool))
+    for name in ('is_dna', 'is_rna'):
+        array.set_annotation(name, np.zeros(len(array), bool))
+    if connected:
+        left = np.flatnonzero((array.res_id == ids[0]) & (array.atom_name == 'C')).item()
+        right = np.flatnonzero((array.res_id == ids[1]) & (array.atom_name == 'N')).item()
+        array.bonds.add_bond(left, right, BondType.SINGLE)
+    return array
+
+
+def test_standard_peptide_gap_reaches_model_without_changing_dense_features(tmp_path):
+    from esm.models.esmfold2.prepare_input import prepare_esmfold2_input
+    from esm.models.esmfold2.processor import clean_esmfold2_input
+    from esm.utils.structure.input_builder import (
+        deserialize_structure_prediction_input, serialize_structure_prediction_input,
+    )
+    features = {}
+    for connected in (True, False):
+        payload = folding_input(_standard_peptide_pair(connected), {'A': '>query\nAA\n>homolog\nX-\n'})
+        structure, topology = _structure_input(payload, seed=1)
+        structure = clean_esmfold2_input(deserialize_structure_prediction_input(
+            serialize_structure_prediction_input(structure)))
+        features[connected], chains = prepare_esmfold2_input(structure, seed=1)
+        np.testing.assert_array_equal(features[connected]['residue_index'], [0, 1 if connected else 2])
+        np.testing.assert_array_equal([t.residue_index for t in topology[1]], [0, 1])
+        assert chains[0].chain_id == 'A'
+        assert structure.covalent_bonds is None
+        if not connected:
+            atoms = topology[2]
+            native = SimpleNamespace(id='gap', atom_names=[a.name for a in atoms],
+                atom_elements=[a.element for a in atoms], atom_positions=np.array([a.ref_pos for a in atoms]),
+                atom_hetero=[False] * len(atoms))
+            path = tmp_path / 'gap.cif'
+            prediction_to_mmcif(SimpleNamespace(complex=native, plddt=torch.ones(2)), topology, path)
+            loaded = parse(path, config=ParseConfig.from_preset('minimal'))['asym_unit'][0]
+            assert sorted(set(loaded.res_id)) == [1, 3]
+            assert all(loaded.res_id[a] == loaded.res_id[b] for a,b,_ in loaded.bonds.as_array())
+    assert set(features[True]) == set(features[False])
+    changed = {k for k in features[True] if not torch.equal(features[True][k], features[False][k])}
+    assert changed == {'residue_index'}
+
+
+def test_connected_gapped_labels_keep_native_positions():
+    assert folding_input(_standard_peptide_pair(True, (-3, 70))) == folding_input(_standard_peptide_pair(True, (1, 2)))
+
+
+def test_standard_break_without_source_gap_rejects():
+    with pytest.raises(ValueError, match='peptide break without a source residue gap'):
+        folding_input(_standard_peptide_pair(False, (1, 2)))
+
+
+@pytest.mark.parametrize('indices', [[0], [0,0], [1,0], [0.,1.]])
+def test_native_residue_positions_validate(indices):
+    from esm.models.esmfold2 import ProteinInput, StructurePredictionInput
+    from esm.models.esmfold2.prepare_input import build_chains_from_input
+    with pytest.raises(ValueError, match='one increasing integer per residue'):
+        build_chains_from_input(StructurePredictionInput([ProteinInput('A','AA',residue_indices=indices)]))
