@@ -191,6 +191,40 @@ def _structure_input(
     return structure, (chains, tokens, atoms, cif_bonds)
 
 
+def _validate_requested_atoms(array: AtomArray, topology: tuple) -> None:
+    """Reject requested atoms absent from the native layout before inference."""
+    chains, tokens, atoms, _ = topology
+    chain_by_asym = {chain.asym_id: chain.chain_id for chain in chains}
+    returned = {
+        (
+            chain_by_asym[tokens[a.token_index].asym_id],
+            tokens[a.token_index].residue_index,
+            a.name,
+        )
+        for a in atoms
+    }
+    chain_ids = array.chain_id
+    if "chain_iid" in array.get_annotation_categories() and len(
+        set(array.chain_iid)
+    ) != len(set(chain_ids)):
+        chain_ids = array.chain_iid
+    missing = set()
+    for chain_id in dict.fromkeys(chain_ids):
+        chain = array[chain_ids == chain_id]
+        starts = get_residue_starts(chain, add_exclusive_stop=True)
+        for position, (left, right) in enumerate(zip(starts[:-1], starts[1:])):
+            names = set(chain.atom_name[left:right])
+            if position == len(starts) - 2 and chain.is_protein[left]:
+                names.discard("OXT")
+            missing.update(
+                (str(chain_id), position, str(name))
+                for name in names
+                if (chain_id, position, name) not in returned
+            )
+    if missing:
+        raise ValueError(f"ESMFold2 cannot retain requested atoms: {sorted(missing)}")
+
+
 def prediction_to_mmcif(result: Any, topology: tuple, path: Path) -> None:
     """Write prediction coordinates, residue indices, and explicit covalent bonds."""
     chains, tokens, atoms, cif_bonds = topology
@@ -267,4 +301,6 @@ def annotated_cif_to_input(
             ref = path.parent / column.as_item()
             with (gzip.open if ref.suffix == ".gz" else open)(ref, "rt") as handle:
                 msas[chain] = handle.read()
-    return _structure_input(folding_input(atoms, msas), seed)
+    structure, topology = _structure_input(folding_input(atoms, msas), seed)
+    _validate_requested_atoms(atoms, topology)
+    return structure, topology

@@ -109,3 +109,30 @@ def test_cif_reader_uses_relative_msa_paths(tmp_path):
     assert topology[2]
     with pytest.raises(ValueError, match="Fast"):
         annotated_cif_to_input(path, seed=7, use_msa=False)
+
+
+@pytest.mark.parametrize("code", ["A", "DA"])
+@pytest.mark.parametrize("include_op3", [False, True])
+@pytest.mark.parametrize("use_msa", [False, True])
+def test_cif_rejects_requested_terminal_phosphate_loss(
+    tmp_path, code, include_op3, use_msa
+):
+    atoms = residue(code)
+    atoms = atoms[atoms.element != "H"]
+    assert "OP3" in atoms.atom_name
+    if not include_op3:
+        atoms = atoms[atoms.atom_name != "OP3"]
+    atoms.chain_id[:] = "A"
+    atoms.res_id[:] = 4
+    path = tmp_path / "nucleotide.cif"
+    to_cif_file(
+        atoms,
+        path,
+        config=CIFWriteConfig(id="nucleotide", include_entity_categories=True),
+    )
+    if include_op3:
+        with pytest.raises(ValueError, match="cannot retain requested atoms.*OP3"):
+            annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+    else:
+        _, topology = annotated_cif_to_input(path, seed=1, use_msa=use_msa)
+        assert set(atoms.atom_name) == {atom.name for atom in topology[2]}
