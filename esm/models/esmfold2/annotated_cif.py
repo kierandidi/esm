@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import gzip
 import io
-from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -156,38 +155,31 @@ def _structure_input(
     endpoints = [
         (tuple(left), tuple(right)) for left, right in payload["covalent_bonds"]
     ]
-    # ESM needs to know which chains are linked before it assigns atom ordinals.
+    # Named anchors select only their attached leaving groups before tokenization.
     structure.covalent_bonds = [
-        CovalentBond(left[0], left[1], 0, right[0], right[1], 0)
+        CovalentBond(left[0], left[1], left[2], right[0], right[1], right[2])
         for left, right in endpoints
     ] or None
     chains, tokens, atoms = build_chains_from_input(
         clean_esmfold2_input(structure), seed=seed
     )
     chain_id_by_asym = {chain.asym_id: chain.chain_id for chain in chains}
-    # ESM takes an atom ordinal within a residue; the output CIF takes a global index.
+    # Named model bonds and output CIF bonds use the same retained atoms.
     locations = {}
-    atom_count = Counter()
     for index, atom in enumerate(atoms):
         token = tokens[atom.token_index]
         residue = (chain_id_by_asym[token.asym_id], token.residue_index)
-        locations[(*residue, atom.name)] = (atom_count[residue], index)
-        atom_count[residue] += 1
+        locations[(*residue, atom.name)] = index
 
-    bonds = []
     cif_bonds = []
     for left, right in endpoints:
         if left not in locations or right not in locations:
             raise ValueError(
                 f"Covalent-bond atom missing from ESMFold2 tokenization: {left}, {right}"
             )
-        left_local, left_global = locations[left]
-        right_local, right_global = locations[right]
-        bonds.append(
-            CovalentBond(left[0], left[1], left_local, right[0], right[1], right_local)
-        )
+        left_global = locations[left]
+        right_global = locations[right]
         cif_bonds.append((left_global, right_global, BondType.SINGLE))
-    structure.covalent_bonds = bonds or None
     return structure, (chains, tokens, atoms, cif_bonds)
 
 
