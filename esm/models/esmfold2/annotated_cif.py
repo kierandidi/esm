@@ -171,7 +171,6 @@ def _structure_input(
         residue = (chain_id_by_asym[token.asym_id], token.residue_index)
         locations[(*residue, atom.name)] = index
 
-    bonds = []
     cif_bonds = []
     for left, right in endpoints:
         if left not in locations or right not in locations:
@@ -180,11 +179,7 @@ def _structure_input(
             )
         left_global = locations[left]
         right_global = locations[right]
-        bonds.append(
-            CovalentBond(left[0], left[1], left[2], right[0], right[1], right[2])
-        )
         cif_bonds.append((left_global, right_global, BondType.SINGLE))
-    structure.covalent_bonds = bonds or None
     return structure, (chains, tokens, atoms, cif_bonds)
 
 
