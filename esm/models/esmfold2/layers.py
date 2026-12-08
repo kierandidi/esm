@@ -2187,7 +2187,7 @@ class LanguageModelShim(nn.Module):
         """
         lm_z = self.base_z_linear(hidden_states)  # [B, L, 81, d_z]
         weights = self.base_z_combine.softmax(0)  # [81]
-        lm_z = (weights @ lm_z).squeeze(-2)  # [B, L, d_z]
+        lm_z = weights @ lm_z  # [B, L, d_z]
         lm_z = self.base_z_mlp(lm_z)  # [B, L, L, d_z]
         if lm_dropout > 0:
             lm_z = F.dropout(lm_z, p=lm_dropout, training=True)
