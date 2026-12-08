@@ -74,6 +74,7 @@ def peptide_residue_indices(chain: AtomArray, starts: np.ndarray) -> list[int]:
 
 
 def folding_input(array: AtomArray, msas: dict[str, str] | None = None) -> dict:
+    """Map chain instances, residue identities and explicit links to native inputs."""
     ensure_annotations(array, "is_protein", "is_rna", "is_dna", "is_polymer")
     _validate_components(array)
     sequences = []
@@ -274,7 +275,7 @@ def prediction_to_mmcif(result: Any, topology: tuple, path: Path) -> None:
 
 def annotated_cif_to_input(
     path: str | Path, seed: int | None = None, *, use_msa: bool = True
-):
+) -> tuple[StructurePredictionInput, tuple]:
     """Read a materialized assembly; MSA paths are relative to the CIF."""
     path = Path(path)
     parsed = parse(
@@ -290,10 +291,21 @@ def annotated_cif_to_input(
     atoms = parsed["asym_unit"][0]
     block = parsed["cif_block"]
     coordinates = block.get("condition_coordinate_1_atom")
-    if coordinates is not None and any(
-        np.isfinite(coordinates[f"val{i}"].as_array(float)).any() for i in range(3)
-    ):
-        raise ValueError("ESMFold2 does not support coordinate templates")
+    if coordinates is not None:
+        indices = coordinates["idx0"].as_array(int)
+        values = np.column_stack([coordinates[f"val{i}"].as_array(float) for i in range(3)])
+        if (
+            block["atom_site"].row_count != len(atoms)
+            or (indices < 0).any()
+            or (indices >= len(atoms)).any()
+            or len(np.unique(indices)) != len(indices)
+        ):
+            raise ValueError("Ambiguous atom indices in the coordinate annotation")
+        active = np.isfinite(values).all(axis=1)
+        if not np.all(active | np.isnan(values).all(axis=1)):
+            raise ValueError("Partially defined coordinate annotation")
+        if active.any():
+            raise ValueError("ESMFold2 does not support coordinate templates")
     groups = block.get("condition_CoordinateGroup_1_atom")
     if groups is not None and (groups["val"].as_array(int) >= 0).any():
         raise ValueError("ESMFold2 does not support coordinate templates")
