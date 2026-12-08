@@ -68,6 +68,22 @@ def _forward(model, seq="MQIFVKTLTGKT", **kwargs):
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("batch", "length"), [(1, 1), (2, 1), (1, 3)])
+def test_language_model_shim_keeps_single_token_axis(batch, length):
+    """Single-token complexes retain both batch and token axes in LM projection."""
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(1)
+        shim = _layers.LanguageModelShim(d_model=8, d_z=4, num_layers=2).eval()
+        hidden = torch.randn(batch, length, 3, 8)
+        projected = shim.base_z_linear(hidden)
+        expected = shim.base_z_mlp(
+            torch.einsum("k,blkd->bld", shim.base_z_combine.softmax(0), projected)
+        )
+        result = shim(hidden)
+    assert result.shape == (batch, length, length, 4)
+    torch.testing.assert_close(result, expected)
+
+
 def test_both_architectures_construct(tiny_esmfold2_config):
     """The release and experimental models are separate architectures."""
     release = EsmFold2Model(tiny_esmfold2_config).eval()
