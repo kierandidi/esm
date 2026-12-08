@@ -228,3 +228,34 @@ def test_standard_nucleotide_backbone_stays_implicit(kind, codes):
         array.set_annotation("is_" + field, np.full(2, field in (kind, "polymer")))
     array.bonds = BondList(2, np.array([[0, 1, BondType.SINGLE]]))
     assert folding_input(array)["covalent_bonds"] == []
+
+
+@pytest.mark.parametrize("indices,values,error", [
+    ([-1], [[np.nan] * 3], "Ambiguous atom indices"),
+    ([999], [[np.nan] * 3], "Ambiguous atom indices"),
+    ([0, 0], [[np.nan] * 3] * 2, "Ambiguous atom indices"),
+    ([0], [[1.0, np.nan, 3.0]], "Partially defined"),
+    ([0], [[np.inf] * 3], "Partially defined"),
+    ([0], [[1.0, 2.0, 3.0]], "does not support coordinate templates"),
+    ([0], [[np.nan] * 3], None),
+])
+def test_coordinate_annotations_validate_even_when_unset(tmp_path, indices, values, error):
+    from biotite.structure.io.pdbx import CIFCategory, CIFFile
+
+    atoms = residue("ALA")
+    atoms = atoms[atoms.element != "H"]
+    atoms.chain_id[:] = "A"
+    atoms.res_id[:] = 1
+    path = tmp_path / "input.cif"
+    to_cif_file(atoms, path, config=CIFWriteConfig(include_entity_categories=True))
+    cif = CIFFile.read(path)
+    cif.block["condition_coordinate_1_atom"] = CIFCategory({
+        "idx0": indices, **{f"val{i}": np.array(values)[:, i] for i in range(3)}
+    })
+    cif.write(path)
+    if error:
+        with pytest.raises(ValueError, match=error):
+            annotated_cif_to_input(path, seed=1)
+    else:
+        structure, _ = annotated_cif_to_input(path, seed=1)
+        assert structure.sequences[0].sequence == "A"
