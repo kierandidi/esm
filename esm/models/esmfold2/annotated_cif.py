@@ -151,6 +151,12 @@ def folding_input(array: AtomArray, msas: dict[str, str] | None = None) -> dict:
                 j == i + 1
                 and (x, y) == backbone
                 and order in {BondType.ANY, BondType.SINGLE}
+                and (
+                    array.is_protein[a]
+                    or {array.res_name[a], array.res_name[b]}.issubset(
+                        STANDARD_DNA + STANDARD_RNA
+                    )
+                )
             ):
                 continue
             if (
