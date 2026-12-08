@@ -182,3 +182,49 @@ def test_native_residue_positions_validate(indices):
     from esm.models.esmfold2.prepare_input import build_chains_from_input
     with pytest.raises(ValueError, match='one increasing integer per residue'):
         build_chains_from_input(StructurePredictionInput([ProteinInput('A','AA',residue_indices=indices)]))
+
+
+@pytest.mark.parametrize("kind,codes", [("dna", ("DG", "5IU", "DT")), ("rna", ("G", "5MU", "A"))])
+@pytest.mark.parametrize("connected", [True, False])
+@pytest.mark.parametrize("reverse_atoms", [True, False])
+def test_modified_nucleotide_junctions_reach_native_token_bonds(kind, codes, connected, reverse_atoms):
+    from esm.models.esmfold2.prepare_input import compute_token_bonds
+
+    array = AtomArray(4)
+    array.chain_id[:] = "A"
+    array.res_id = [4, 7, 7, 9]
+    array.res_name = [codes[0], codes[1], codes[1], codes[2]]
+    array.atom_name = ["O3'", "P", "O3'", "P"]
+    array.element = ["O", "P", "O", "P"]
+    for field in ("protein", "dna", "rna", "polymer"):
+        array.set_annotation("is_" + field, np.full(4, field in (kind, "polymer")))
+    array.bonds = BondList(4)
+    if connected:
+        array.bonds.add_bond(0, 1, BondType.SINGLE)
+        array.bonds.add_bond(2, 3, BondType.SINGLE)
+    if reverse_atoms:
+        array = array[[0, 2, 1, 3]]
+    payload = folding_input(array)
+    expected = [(("A", 0, "O3'"), ("A", 1, "P")), (("A", 1, "O3'"), ("A", 2, "P"))]
+    assert set(payload["covalent_bonds"]) == set(expected if connected else [])
+    structure, (chains, tokens, atoms, _) = _structure_input(payload, seed=1)
+    bonds = compute_token_bonds(tokens, atoms, structure, chains).squeeze(-1)
+    lookup = {(tokens[a.token_index].residue_index, a.name): a.token_index for a in atoms}
+    for left, right in expected:
+        i, j = lookup[left[1:]], lookup[right[1:]]
+        assert bonds[i, j].item() == int(connected)
+        assert bonds[j, i].item() == int(connected)
+
+
+@pytest.mark.parametrize("kind,codes", [("dna", ("DG", "DT")), ("rna", ("G", "U"))])
+def test_standard_nucleotide_backbone_stays_implicit(kind, codes):
+    array = AtomArray(2)
+    array.chain_id[:] = "A"
+    array.res_id = [1, 2]
+    array.res_name = codes
+    array.atom_name = ["O3'", "P"]
+    array.element = ["O", "P"]
+    for field in ("protein", "dna", "rna", "polymer"):
+        array.set_annotation("is_" + field, np.full(2, field in (kind, "polymer")))
+    array.bonds = BondList(2, np.array([[0, 1, BondType.SINGLE]]))
+    assert folding_input(array)["covalent_bonds"] == []
